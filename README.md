@@ -359,6 +359,12 @@ If benchmarks show "Success: false", check:
 5. **Complex Algorithms**: Sorting, recursion, and computation-heavy tasks
 6. **Real-world Scenarios**: ERC20 operations and typical smart contract patterns
 
+## Related Benchmarks & Maintained Forks
+
+- **[evmts/evm-client-benchmarks](https://github.com/evmts/evm-client-benchmarks)** — Actively maintained full Ethereum execution client benchmark suite over the Engine API (Geth, Reth, Nethermind, Besu, Erigon, Ethrex) using [`evmts/benchmark-methodology`](https://github.com/evmts/benchmark-methodology).
+- **[DaniPopes/evm-bench](https://github.com/DaniPopes/evm-bench)** — Actively maintained fork of `ziyadedher/evm-bench` providing a portable suite of EVM stress tests and contract benchmarks across multiple EVM runners.
+- **[karalabe/burntpix-benchmark](https://github.com/karalabe/burntpix-benchmark)** — Alternative compute-intensive EVM benchmarking method ("EVM killer 2.0") using a pre-seeded genesis file that renders generative SVG images requiring billions to trillions of gas.
+
 ## Contributing
 
 To contribute:
