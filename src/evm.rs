@@ -3,9 +3,7 @@ use anyhow::Result;
 #[derive(Debug)]
 pub struct EvmResult {
     pub success: bool,
-    pub gas_used: u64,
     pub output: Vec<u8>,
-    pub logs: Vec<String>,
 }
 
 pub trait EvmExecutor {
@@ -14,7 +12,7 @@ pub trait EvmExecutor {
         bytecode: Vec<u8>,
         calldata: Vec<u8>,
         gas_limit: u64,
+        companion: Option<Vec<u8>>,
+        capture_output: bool,
     ) -> Result<EvmResult>;
-    
-    fn name(&self) -> &str;
 }

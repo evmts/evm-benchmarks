@@ -39,6 +39,8 @@ pub fn main() !void {
     var gas_limit: u64 = 30_000_000;
     var internal_runs: u64 = 1;
     var measure_startup: bool = false;
+    var check = false;
+    var companion_hex: []const u8 = "";
 
     var i: usize = 1;
     while (i < args.len) : (i += 1) {
@@ -64,24 +66,25 @@ pub fn main() !void {
             }
         } else if (std.mem.eql(u8, args[i], "--measure-startup")) {
             measure_startup = true;
+        } else if (std.mem.eql(u8, args[i], "--check")) {
+            check = true;
+        } else if (std.mem.eql(u8, args[i], "--companion-code")) {
+            i += 1;
+            if (i >= args.len) return error.MissingCompanion;
+            companion_hex = args[i];
         }
     }
 
-    // Execute the call multiple times
-    var run: u64 = 0;
-    while (run < internal_runs) : (run += 1) {
-        const bytecode_input = bytecode_hex orelse return error.MissingBytecode;
+    if (internal_runs == 0) return error.InvalidRunCount;
+    const bytecode = try decodeHex(allocator, bytecode_hex orelse return error.MissingBytecode);
+    defer allocator.free(bytecode);
+    const calldata = try decodeHex(allocator, calldata_hex);
+    defer allocator.free(calldata);
+    const companion = try decodeHex(allocator, companion_hex);
+    defer allocator.free(companion);
+    if (measure_startup) return;
 
-        // Decode hex inputs
-        const bytecode = try decodeHex(allocator, bytecode_input);
-        defer allocator.free(bytecode);
-
-        const calldata = if (calldata_hex.len > 0)
-            try decodeHex(allocator, calldata_hex)
-        else
-            try allocator.alloc(u8, 0);
-        defer allocator.free(calldata);
-
+    for (0..internal_runs) |_| {
         // Set up addresses
         const sender_address = primitives.Address.fromBytes(&([_]u8{0} ** 19 ++ [_]u8{0x01})) catch unreachable;
         const contract_address = primitives.Address.fromBytes(&([_]u8{0} ** 19 ++ [_]u8{0x42})) catch unreachable;
@@ -90,7 +93,7 @@ pub fn main() !void {
         const block_info = guillotine.BlockInfo{
             .number = 1,
             .timestamp = 1,
-            .gas_limit = 30_000_000,
+            .gas_limit = @max(30_000_000, gas_limit),
             .coinbase = primitives.Address.zero(),
             .base_fee = 1_000_000_000,
             .chain_id = 1,
@@ -135,6 +138,14 @@ pub fn main() !void {
         };
         try database.set_account(contract_address.bytes, contract_account);
 
+        if (companion.len != 0) {
+            var account = contract_account;
+            account.code_hash = try database.set_code(companion);
+            var address = contract_address.bytes;
+            address[19] = 0x43;
+            try database.set_account(address, account);
+        }
+
         // Create EVM instance
         var evm = try guillotine.MainnetEvm.init(
             allocator,
@@ -160,5 +171,12 @@ pub fn main() !void {
         // Execute the call
         var result = evm.simulate(call_params);
         defer result.deinit(allocator);
+        if (!result.success) return error.ExecutionFailed;
+        if (check) {
+            var buffer: [4096]u8 = undefined;
+            var out = std.fs.File.stdout().writer(&buffer);
+            try out.interface.print("0x{x}\n", .{result.output});
+            try out.interface.flush();
+        }
     }
 }

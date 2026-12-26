@@ -5,6 +5,8 @@ contract BubbleSort {
     uint256[] public numbers;
 
     function Benchmark(uint256 amount) public returns (uint8 result) {
+        // The same sorted result can conceal different numbers of swaps.
+        require(block.timestamp == 1 && block.prevrandao == 0, "Unexpected input seed");
         // Fill array with random numbers
         for (uint256 i = 0; i < amount; i++) {
             numbers.push(uint256(keccak256(abi.encodePacked(block.timestamp, block.prevrandao, i))) % 100);

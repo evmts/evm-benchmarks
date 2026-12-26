@@ -69,16 +69,20 @@ pub fn build(b: *std.Build) void {
     const guillotine_bun_build_step = b.step("build-guillotine-bun", "Build the guillotine Bun SDK");
     guillotine_bun_build_step.dependOn(&guillotine_bun_build.step);
 
+    const bin_dir = b.addSystemCommand(&.{ "mkdir", "-p", "zig-out/bin" });
+
     // Build Go runner executable
     const go_build = b.addSystemCommand(&[_][]const u8{
         "go",
         "build",
         "-o",
         "zig-out/bin/guillotine-go-runner",
-        "src/guillotine_go_runner.go",
+        "./src/cmd/guillotine",
     });
     go_build.setCwd(b.path("."));
     go_build.step.name = "Build Go runner";
+    go_build.step.dependOn(&bin_dir.step);
+    go_build.step.dependOn(&guillotine_static_cmd.step);
 
     const go_build_step = b.step("build-go", "Build the Go runner");
     go_build_step.dependOn(&go_build.step);
@@ -88,37 +92,23 @@ pub fn build(b: *std.Build) void {
         "go",
         "build",
         "-o", "zig-out/bin/geth-runner",
-        "src/geth_runner.go",
+        "./src/cmd/geth",
     });
     geth_runner_build.setCwd(b.path("."));
     geth_runner_build.step.name = "Build Geth runner";
+    geth_runner_build.step.dependOn(&bin_dir.step);
 
     const geth_runner_build_step = b.step("build-geth-runner", "Build the Geth runner");
     geth_runner_build_step.dependOn(&geth_runner_build.step);
 
-    // Build py-evm dependencies and copy runner
-    const py_evm_setup = b.addSystemCommand(&[_][]const u8{
-        "sh", "-c",
-        "mkdir -p zig-out/bin && pip3 install py-evm eth-utils && chmod +x src/py_evm_runner.py && cp src/py_evm_runner.py zig-out/bin/py-evm-runner",
-    });
-    py_evm_setup.step.name = "Setup py-evm runner";
-
-    const py_evm_setup_step = b.step("setup-py-evm", "Setup the py-evm runner");
-    py_evm_setup_step.dependOn(&py_evm_setup.step);
-
-    // Build ethereumjs dependencies and copy runner
-    const ethereumjs_setup = b.addSystemCommand(&[_][]const u8{
-        "sh", "-c",
-        "mkdir -p zig-out/bin && npm install @ethereumjs/vm @ethereumjs/common @ethereumjs/util @ethereumjs/statemanager && chmod +x src/ethereumjs_runner.js && cp src/ethereumjs_runner.js zig-out/bin/ethereumjs-runner",
-    });
-    ethereumjs_setup.step.name = "Setup ethereumjs runner";
-
-    const ethereumjs_setup_step = b.step("setup-ethereumjs", "Setup the ethereumjs runner");
-    ethereumjs_setup_step.dependOn(&ethereumjs_setup.step);
-    // It's also possible to define more custom flags to toggle optional features
-    // of this build script using `b.option()`. All defined flags (including
-    // target and optimize options) will be listed when running `zig build --help`
-    // in this directory.
+    // Dependency provisioning is explicit (./run.sh setup). Installing
+    // scripts should never write to the source tree or package manifests.
+    const py_evm = b.addInstallFileWithDir(b.path("src/py_evm_runner.py"), .bin, "py-evm-runner");
+    const ethereumjs = b.addInstallFileWithDir(b.path("src/ethereumjs_runner.js"), .bin, "ethereumjs-runner.mjs");
+    b.getInstallStep().dependOn(&py_evm.step);
+    b.getInstallStep().dependOn(&ethereumjs.step);
+    b.step("setup-py-evm", "Copy py-evm runner").dependOn(&py_evm.step);
+    b.step("setup-ethereumjs", "Copy EthereumJS runner").dependOn(&ethereumjs.step);
 
     // This creates a module, which represents a collection of source files alongside
     // some compilation options, such as optimization mode and linked system libraries.
@@ -188,8 +178,6 @@ pub fn build(b: *std.Build) void {
     exe.step.dependOn(&guillotine_bun_build.step);
     exe.step.dependOn(&go_build.step);
     exe.step.dependOn(&geth_runner_build.step);
-    exe.step.dependOn(&py_evm_setup.step);
-    exe.step.dependOn(&ethereumjs_setup.step);
     // Link with guillotine foundry compiler
     exe.root_module.addIncludePath(b.path("guillotine/lib/foundry-compilers"));
     // Determine the correct target directory based on the build target
@@ -388,6 +376,7 @@ pub fn build(b: *std.Build) void {
     });
 
     // A run step that will run the second test executable.
+    exe_tests.step.dependOn(&guillotine_static_cmd.step);
     const run_exe_tests = b.addRunArtifact(exe_tests);
 
     // A top level step for running all tests. dependOn can be called multiple
@@ -400,6 +389,7 @@ pub fn build(b: *std.Build) void {
     // Add benchmark step that runs all benchmarks
     const benchmark_step = b.step("benchmark", "Run all benchmarks and generate results.md");
     const benchmark_cmd = b.addRunArtifact(exe);
+    benchmark_cmd.step.dependOn(b.getInstallStep());
     benchmark_cmd.addArg("--results"); // Generate results.md with real data
     benchmark_step.dependOn(&benchmark_cmd.step);
 
@@ -408,6 +398,7 @@ pub fn build(b: *std.Build) void {
     if (single_bench) |bench_name| {
         const single_bench_step = b.step("benchmark-single", "Run a specific benchmark");
         const single_bench_cmd = b.addRunArtifact(exe);
+        single_bench_cmd.step.dependOn(b.getInstallStep());
         single_bench_cmd.addArg("-f");
         single_bench_cmd.addArg(bench_name);
         single_bench_step.dependOn(&single_bench_cmd.step);

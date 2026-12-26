@@ -4,7 +4,6 @@ mod ethrex_executor;
 
 use anyhow::Result;
 use clap::Parser;
-use hex;
 use revm_executor::RevmExecutor;
 use ethrex_executor::EthrexExecutor;
 use evm::EvmExecutor;
@@ -27,10 +26,18 @@ struct Args {
     /// EVM implementation to use (revm or ethrex)
     #[arg(short = 'e', long, default_value = "revm")]
     evm: String,
-    
+
     /// Number of internal runs for benchmarking
     #[arg(short = 'i', long, default_value_t = 1)]
     internal_runs: u32,
+
+    /// Optional companion runtime at address 0x43
+    #[arg(long)]
+    companion_code: Option<String>,
+
+    /// Print return bytes for the untimed preflight
+    #[arg(long)]
+    check: bool,
 
     /// Measure startup overhead only
     #[arg(short = 'm', long)]
@@ -52,23 +59,33 @@ fn main() -> Result<()> {
     // Decode hex inputs
     let bytecode = decode_hex(&args.bytecode)?;
     let calldata = decode_hex(&args.calldata)?;
+    let companion = args.companion_code.as_deref().map(decode_hex).transpose()?;
+    anyhow::ensure!(args.internal_runs > 0, "Expected at least one run");
+    anyhow::ensure!(matches!(args.evm.as_str(), "revm" | "ethrex"), "Unknown EVM");
+    if args.measure_startup {
+        return Ok(());
+    }
+
     // Execute multiple internal runs
     for _ in 0..args.internal_runs {
         // Create executor inside loop for fresh state each run
         let mut executor: Box<dyn EvmExecutor> = match args.evm.as_str() {
             "revm" => Box::new(RevmExecutor::new()?),
             "ethrex" => Box::new(EthrexExecutor::new()?),
-            _ => {
-                return Err(anyhow::anyhow!("Unknown EVM implementation: {}. Use 'revm' or 'ethrex'.", args.evm));
-            }
+            _ => unreachable!("validated above"),
         };
-        
-        let result = executor.execute(bytecode.clone(), calldata.clone(), args.gas_limit)?;
-        
-        // Output only essential benchmark data for each run
-        println!("{}", result.success);
-        println!("{}", result.gas_used);
-    }
 
+        let result = executor.execute(
+            bytecode.clone(),
+            calldata.clone(),
+            args.gas_limit,
+            companion.clone(),
+            args.check,
+        )?;
+        anyhow::ensure!(result.success, "{} execution failed", args.evm);
+        if args.check {
+            println!("0x{}", hex::encode(result.output));
+        }
+    }
     Ok(())
 }

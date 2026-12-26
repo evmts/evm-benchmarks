@@ -1,12 +1,11 @@
 package main
 
 import (
-	"encoding/hex"
-	"flag"
 	"fmt"
 	"math/big"
 	"os"
-	"strings"
+
+	"bench/src/internal/runner"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/rawdb"
@@ -18,60 +17,18 @@ import (
 	"github.com/holiman/uint256"
 )
 
-func hexToBytes(hexStr string) ([]byte, error) {
-	// Remove 0x prefix if present
-	hexStr = strings.TrimPrefix(hexStr, "0x")
-	hexStr = strings.TrimPrefix(hexStr, "0X")
-	return hex.DecodeString(hexStr)
-}
-
 func main() {
-	// Parse command line arguments
-	var bytecodeHex string
-	var calldataHex string
-	var gasLimit uint64
-	var internalRuns int
-	var measureStartup bool
-
-	flag.StringVar(&bytecodeHex, "bytecode", "", "Hex-encoded bytecode to execute")
-	flag.StringVar(&calldataHex, "calldata", "", "Hex-encoded calldata")
-	flag.Uint64Var(&gasLimit, "gas-limit", 30000000, "Gas limit for execution")
-	flag.IntVar(&internalRuns, "internal-runs", 1, "Number of internal runs")
-	flag.BoolVar(&measureStartup, "measure-startup", false, "Measure startup overhead only")
-	flag.Parse()
-
-	if bytecodeHex == "" {
-		fmt.Fprintf(os.Stderr, "Error: --bytecode is required\n")
-		os.Exit(1)
-	}
-
-	// Parse inputs
-	bytecode, err := hexToBytes(bytecodeHex)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error parsing bytecode: %v\n", err)
-		os.Exit(1)
-	}
-
-	var calldata []byte
-	if calldataHex != "" {
-		calldata, err = hexToBytes(calldataHex)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error parsing calldata: %v\n", err)
-			os.Exit(1)
-		}
+	opts := runner.Parse()
+	if opts.Startup {
+		return
 	}
 
 	// Set up addresses
 	senderAddress := common.HexToAddress("0x0000000000000000000000000000000000000001")
 	contractAddress := common.HexToAddress("0x0000000000000000000000000000000000000042")
 
-	// Exit here if measuring startup overhead
-	if measureStartup {
-		os.Exit(0)
-	}
-
 	// Execute the call multiple times
-	for i := 0; i < internalRuns; i++ {
+	for i := 0; i < opts.Runs; i++ {
 		// Create a new state database for each run
 		memDb := rawdb.NewMemoryDatabase()
 		tdb := triedb.NewDatabase(memDb, nil)
@@ -88,7 +45,10 @@ func main() {
 		statedb.SetBalance(senderAddress, balanceU256, tracing.BalanceChangeUnspecified)
 
 		// Set contract code
-		statedb.SetCode(contractAddress, bytecode, tracing.CodeChangeUnspecified)
+		statedb.SetCode(contractAddress, opts.Code, tracing.CodeChangeUnspecified)
+		if len(opts.Companion) > 0 {
+			statedb.SetCode(common.HexToAddress("0x43"), opts.Companion, tracing.CodeChangeUnspecified)
+		}
 
 		// Create block context
 		blockContext := vm.BlockContext{
@@ -106,7 +66,9 @@ func main() {
 			BlockNumber: big.NewInt(1),
 			Time:        1,
 			Difficulty:  big.NewInt(0),
-			GasLimit:    gasLimit,
+			GasLimit:    max(30000000, opts.Gas),
+			Random:      &common.Hash{},
+			BlobBaseFee: big.NewInt(1),
 			BaseFee:     big.NewInt(1000000000),
 		}
 
@@ -117,37 +79,37 @@ func main() {
 			BlobFeeCap: big.NewInt(0),
 		}
 
-		// Create EVM instance
-		config := params.MainnetChainConfig
+		// The benchmark uses block one. Activate Cancun at genesis.
+		zero := big.NewInt(0)
+		genesis := uint64(0)
+		config := &params.ChainConfig{
+			ChainID: big.NewInt(1), HomesteadBlock: zero,
+			EIP150Block: zero, EIP155Block: zero, EIP158Block: zero,
+			ByzantiumBlock: zero, ConstantinopleBlock: zero, PetersburgBlock: zero,
+			IstanbulBlock: zero, BerlinBlock: zero, LondonBlock: zero,
+			TerminalTotalDifficulty: zero, ShanghaiTime: &genesis, CancunTime: &genesis,
+		}
+		rules := config.Rules(blockContext.BlockNumber, true, blockContext.Time)
+		statedb.Prepare(rules, senderAddress, blockContext.Coinbase, &contractAddress, vm.ActivePrecompiles(rules), nil)
 		vmConfig := vm.Config{}
 		evm := vm.NewEVM(blockContext, statedb, config, vmConfig)
 		evm.SetTxContext(txContext)
 
 		// Execute the contract call
-		ret, gasLeft, err := evm.Call(
+		ret, _, err := evm.Call(
 			senderAddress,
 			contractAddress,
-			calldata,
-			gasLimit,
+			opts.Data,
+			opts.Gas,
 			uint256.NewInt(0),
 		)
 
-		// Determine success based on error
-		success := err == nil
-
-		// Calculate gas used
-		gasUsed := gasLimit - gasLeft
-
-		// Output for each run (matching other runner formats)
-		fmt.Println(success)
-		fmt.Println(gasUsed)
-
-		// Debug: if failed, show why (only on first failure)
-		if !success && i == 0 {
-			fmt.Fprintf(os.Stderr, "Execution failed: %v\n", err)
-			if len(ret) > 0 {
-				fmt.Fprintf(os.Stderr, "Output: 0x%s\n", hex.EncodeToString(ret))
-			}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Geth execution failed", err)
+			os.Exit(1)
+		}
+		if opts.Check {
+			fmt.Printf("0x%x\n", ret)
 		}
 	}
 }

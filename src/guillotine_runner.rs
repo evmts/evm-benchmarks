@@ -1,80 +1,70 @@
-use anyhow::Result;
-use std::env;
+use anyhow::{anyhow, ensure, Result};
+use clap::Parser;
+use guillotine_rs::{u256_to_bytes_be, BlockInfoFFI, CallParams, Evm};
 
-// Import from guillotine-rs package
-use guillotine_rs::executor::{GuillotineExecutor, EvmExecutor};
-
-fn main() -> Result<()> {
-    let args: Vec<String> = env::args().collect();
-
-    // Check for --measure-startup flag
-    let measure_startup = args.iter().any(|arg| arg == "--measure-startup");
-
-    // Filter out --measure-startup from args for normal parsing
-    let filtered_args: Vec<String> = args.iter()
-        .filter(|arg| *arg != "--measure-startup")
-        .cloned()
-        .collect();
-
-    if filtered_args.len() != 4 {
-        eprintln!("Usage: {} <bytecode_hex> <calldata_hex> <gas_limit> [--measure-startup]", filtered_args[0]);
-        std::process::exit(1);
-    }
-
-    let bytecode_hex = &filtered_args[1];
-    let calldata_hex = &filtered_args[2];
-    let gas_limit: u64 = filtered_args[3].parse()
-        .map_err(|e| anyhow::anyhow!("Invalid gas limit: {}", e))?;
-
-    // Parse hex strings
-    let bytecode = hex::decode(bytecode_hex.trim_start_matches("0x"))
-        .map_err(|e| anyhow::anyhow!("Invalid bytecode hex: {}", e))?;
-    let calldata = hex::decode(calldata_hex.trim_start_matches("0x"))
-        .map_err(|e| anyhow::anyhow!("Invalid calldata hex: {}", e))?;
-
-    // Create executor
-    let mut executor = GuillotineExecutor::new()?;
-
-    // Exit here if measuring startup overhead
-    if measure_startup {
-        std::process::exit(0);
-    }
-    let result = executor.execute(bytecode, calldata, gas_limit)?;
-
-    // Output results in the same format as REVM runner
-    println!("Success: {}", result.success);
-    println!("Gas used: {}", result.gas_used);
-    println!("Output: 0x{}", hex::encode(&result.output));
-
-    if !result.success {
-        std::process::exit(1);
-    }
-
-    Ok(())
+#[derive(Parser)]
+struct Args {
+    bytecode: String,
+    calldata: String,
+    gas_limit: u64,
+    #[arg(long)]
+    companion_code: Option<String>,
+    #[arg(long)]
+    measure_startup: bool,
+    #[arg(long)]
+    check: bool,
 }
 
-// Simple hex encoding/decoding utilities
-mod hex {
-    pub fn decode(s: &str) -> Result<Vec<u8>, &'static str> {
-        if s.len() % 2 != 0 {
-            return Err("Hex string must have even length");
-        }
+fn decode(value: &str) -> Result<Vec<u8>> {
+    Ok(hex::decode(value.strip_prefix("0x").or_else(|| value.strip_prefix("0X")).unwrap_or(value))?)
+}
 
-        let mut result = Vec::with_capacity(s.len() / 2);
-        for i in (0..s.len()).step_by(2) {
-            let byte_str = &s[i..i+2];
-            let byte = u8::from_str_radix(byte_str, 16)
-                .map_err(|_| "Invalid hex character")?;
-            result.push(byte);
-        }
-        Ok(result)
+fn address(last: u8) -> [u8; 20] {
+    let mut bytes = [0; 20];
+    bytes[19] = last;
+    bytes
+}
+
+fn main() -> Result<()> {
+    let args = Args::parse();
+    let bytecode = decode(&args.bytecode)?;
+    let calldata = decode(&args.calldata)?;
+    let companion = args.companion_code.as_deref().map(decode).transpose()?;
+    if args.measure_startup {
+        return Ok(());
     }
 
-    pub fn encode(bytes: &[u8]) -> String {
-        let mut result = String::with_capacity(bytes.len() * 2);
-        for byte in bytes {
-            result.push_str(&format!("{:02x}", byte));
-        }
-        result
+    // Use the public configurable VM. The SDK convenience executor fixes
+    // the target address and timestamp and cannot install a second account.
+    let mut vm = Evm::with_block_info(BlockInfoFFI {
+        number: 1,
+        timestamp: 1,
+        gas_limit: args.gas_limit.max(30_000_000),
+        coinbase: [0; 20],
+        base_fee: 1_000_000_000,
+        chain_id: 1,
+        difficulty: 0,
+        prev_randao: [0; 32],
+    }).map_err(|e| anyhow!(e))?;
+    vm.set_balance(address(1), u256_to_bytes_be(100_000_000_000_000_000_000))
+        .map_err(|e| anyhow!(e))?;
+    vm.set_code(address(0x42), &bytecode).map_err(|e| anyhow!(e))?;
+    if let Some(code) = companion {
+        vm.set_code(address(0x43), &code).map_err(|e| anyhow!(e))?;
     }
+    let result = vm.execute(&CallParams {
+        caller: address(1),
+        to: address(0x42),
+        value: [0; 32],
+        input: calldata.as_ptr(),
+        input_len: calldata.len(),
+        gas: args.gas_limit,
+        call_type: 0,
+        salt: [0; 32],
+    }).map_err(|e| anyhow!(e))?;
+    ensure!(result.success, "Guillotine execution failed");
+    if args.check {
+        println!("0x{}", hex::encode(result.output));
+    }
+    Ok(())
 }

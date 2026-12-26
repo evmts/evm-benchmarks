@@ -143,7 +143,8 @@ contract SnailTracer {
   }
   
   function rand() internal returns (uint32) {
-    seed = 1103515245 * seed + 12345;
+    // This recurrence is defined modulo 2^32.
+    unchecked { seed = 1103515245 * seed + 12345; }
     return seed;
   }
   // Clamp bounds an int value to the allowed [0, 1] range.

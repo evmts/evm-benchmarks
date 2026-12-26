@@ -45,8 +45,6 @@ contract Stack {
                 
                 result := add(result, temp)
             }
-            
-            result := add(result, pc())
         }
         
         return result;

@@ -1,13 +1,12 @@
 use anyhow::Result;
 use revm::{
     context::{Context, TxEnv},
-    context_interface::result::{ExecutionResult, Output},
     database::CacheDB,
     database_interface::EmptyDB,
     primitives::{Address, U256, Bytes, TxKind, keccak256, KECCAK_EMPTY},
     bytecode::Bytecode,
     state::AccountInfo,
-    ExecuteCommitEvm, MainBuilder, MainContext,
+    ExecuteEvm, MainBuilder, MainContext,
 };
 use std::str::FromStr;
 use crate::evm::{EvmResult, EvmExecutor};
@@ -19,9 +18,9 @@ pub struct RevmExecutor {
 
 impl RevmExecutor {
     pub fn new() -> Result<Self> {
-        let contract_address = Address::from_str("0x1000000000000000000000000000000000000000")?;
+        let contract_address = Address::from_str("0x0000000000000000000000000000000000000042")?;
         let caller_address = Address::from_str("0x0000000000000000000000000000000000000001")?;
-        
+
         Ok(Self {
             contract_address,
             caller_address,
@@ -35,22 +34,38 @@ impl EvmExecutor for RevmExecutor {
         bytecode: Vec<u8>,
         calldata: Vec<u8>,
         gas_limit: u64,
+        companion: Option<Vec<u8>>,
+        capture_output: bool,
     ) -> Result<EvmResult> {
         // Create a fresh database for each execution
         let mut cache_db = CacheDB::<EmptyDB>::default();
-        
+        // Block one has a zero parent hash in this synthetic environment.
+        cache_db.cache.block_hashes.insert(Default::default(), Default::default());
+
         // Insert the contract code into the database as deployed code
         let bytecode_hash = keccak256(&bytecode);
         cache_db.insert_account_info(
             self.contract_address,
             AccountInfo {
                 balance: U256::ZERO,
-                nonce: 1,
+                nonce: 0,
                 code_hash: bytecode_hash,
                 code: Some(Bytecode::new_raw(Bytes::from(bytecode))),
             },
         );
-        
+
+        if let Some(code) = companion {
+            cache_db.insert_account_info(
+                Address::from_str("0x0000000000000000000000000000000000000043")?,
+                AccountInfo {
+                    balance: U256::ZERO,
+                    nonce: 0,
+                    code_hash: keccak256(&code),
+                    code: Some(Bytecode::new_raw(Bytes::from(code))),
+                },
+            );
+        }
+
         // Also fund the caller account
         cache_db.insert_account_info(
             self.caller_address,
@@ -61,7 +76,7 @@ impl EvmExecutor for RevmExecutor {
                 code: None,
             },
         );
-        
+
         // Build transaction
         let tx = TxEnv::builder()
             .caller(self.caller_address)
@@ -70,61 +85,34 @@ impl EvmExecutor for RevmExecutor {
             .gas_limit(gas_limit)
             .gas_price(1_000_000_000u128) // 1 gwei
             .build()
-            .unwrap();
-        
+            .map_err(|e| anyhow::anyhow!("Invalid transaction: {e:?}"))?;
+
         // Build context and EVM
         let ctx = Context::mainnet()
+            .modify_cfg_chained(|cfg| {
+                cfg.spec = revm::primitives::hardfork::SpecId::CANCUN;
+                cfg.chain_id = 1;
+            })
+            .modify_block_chained(|block| {
+                block.number = U256::from(1);
+                block.timestamp = U256::from(1);
+                block.gas_limit = gas_limit.max(30_000_000);
+                block.basefee = 1_000_000_000;
+                block.prevrandao = Some(Default::default());
+            })
             .with_db(cache_db);
-        
+
         let mut evm = ctx.build_mainnet();
-        
-        // Execute the transaction
-        let result = evm.transact_commit(tx);
-        
-        // Check execution result
-        match result {
-            Ok(exec_result) => {
-                match exec_result {
-                    ExecutionResult::Success { 
-                        gas_used, 
-                        output, 
-                        .. 
-                    } => {
-                        let output_bytes = match output {
-                            Output::Call(bytes) => bytes.to_vec(),
-                            Output::Create(bytes, _) => bytes.to_vec(),
-                        };
-                        
-                        Ok(EvmResult {
-                            success: true,
-                            gas_used: gas_used as u64,
-                            output: output_bytes,
-                            logs: Vec::new(),
-                        })
-                    }
-                    ExecutionResult::Revert { gas_used, output } => {
-                        Ok(EvmResult {
-                            success: false,
-                            gas_used: gas_used as u64,
-                            output: output.to_vec(),
-                            logs: Vec::new(),
-                        })
-                    }
-                    ExecutionResult::Halt { reason, gas_used } => {
-                        Ok(EvmResult {
-                            success: false,
-                            gas_used: gas_used as u64,
-                            output: format!("Halted: {:?}", reason).into_bytes(),
-                            logs: Vec::new(),
-                        })
-                    }
-                }
-            }
-            Err(e) => Err(anyhow::anyhow!("EVM execution error: {:?}", e))
-        }
-    }
-    
-    fn name(&self) -> &str {
-        "revm"
+        let result = evm.transact(tx)
+            .map_err(|e| anyhow::anyhow!("EVM execution error: {e:?}"))?
+            .result;
+        Ok(EvmResult {
+            success: result.is_success(),
+            output: if capture_output {
+                result.output().map(|bytes| bytes.to_vec()).unwrap_or_default()
+            } else {
+                Vec::new()
+            },
+        })
     }
 }

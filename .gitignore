@@ -47,3 +47,9 @@ zig-cache/
 *.dylib
 *.dll
 *.exe
+
+# Benchmark environment and interrupted runs
+.venv/
+.bench-*/
+.bench-report-*.tmp
+results.partial.md
