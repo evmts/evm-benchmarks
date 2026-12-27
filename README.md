@@ -25,21 +25,24 @@ The suite compiles Solidity contracts using the Guillotine compiler and measures
 
 ## Quick Start
 
+From the repository root, initialize submodules and build the runners before the first run. The build installs runner dependencies.
+
 ```bash
-# Setup and run all benchmarks
-./run.sh
-
-# Or just setup without running benchmarks
+git submodule update --init --recursive
 ./run.sh setup
-
-# Run a specific benchmark
-./run.sh factorial
 ```
 
-The `run.sh` script will:
-1. Check for prerequisites (Zig, Rust, Hyperfine)
-2. Build the entire project
-3. Run benchmarks and generate results
+Choose a single fixture or the full suite. Benchmarks require Hyperfine.
+
+```bash
+# Print timings for one fixture without starting a server
+./run.sh factorial
+
+# Run the full suite, write results.md and serve it with bunx markserv
+./run.sh
+```
+
+Use the filename from `fixtures/` without `.json`, for example `factorial-recursive`. Unknown names and extra arguments exit with status 2 before the build starts. To check the wrapper offline with stubbed commands, run `bun test ./run.test.ts`.
 
 📊 **[View Latest Benchmark Results](./results.md)**
 
