@@ -6,30 +6,13 @@ const c = @cImport({
     @cInclude("foundry_wrapper.h");
 });
 
-const BenchmarkResult = struct {
-    name: []const u8,
-    revm_mean: f64,
-    ethrex_mean: f64,
-    guillotine_mean: f64,
-    guillotine_rust_mean: f64,
-    guillotine_bun_mean: f64,
-    guillotine_python_mean: f64,
-    guillotine_go_mean: f64,
-    geth_mean: f64,
-};
+const measurements = @import("measurements.zig");
+const BenchmarkResult = measurements.BenchmarkResult;
+const OverheadMeasurement = measurements.OverheadMeasurement;
 
-const OverheadMeasurement = struct {
-    revm_overhead: f64,
-    ethrex_overhead: f64,
-    guillotine_overhead: f64,
-    guillotine_rust_overhead: f64,
-    guillotine_bun_overhead: f64,
-    guillotine_python_overhead: f64,
-    guillotine_go_overhead: f64,
-    geth_overhead: f64,
-    py_evm_overhead: f64,
-    ethereumjs_overhead: f64,
-};
+test {
+    _ = measurements;
+}
 
 fn checkHyperfine(allocator: std.mem.Allocator) !bool {
     const result = std.process.Child.run(.{
@@ -78,9 +61,6 @@ fn measureStartupOverhead(allocator: std.mem.Allocator, bytecode: []const u8) !O
     try writer.interface.print("Measuring startup overhead for all runners...\n", .{});
     try writer.interface.flush();
 
-    // Create temp file for JSON output
-    const tmp_json = "/tmp/startup_overhead.json";
-
     // Build commands with --measure-startup flag
     // Use minimal bytecode and calldata for overhead measurement
     const gas_limit: u64 = 30000000;
@@ -115,101 +95,62 @@ fn measureStartupOverhead(allocator: std.mem.Allocator, bytecode: []const u8) !O
     const ethereumjs_cmd = try std.fmt.allocPrint(allocator, "node ./zig-out/bin/ethereumjs-runner --bytecode {s} --gas-limit {} --measure-startup", .{ bytecode, gas_limit });
     defer allocator.free(ethereumjs_cmd);
 
-    // Run hyperfine quietly with JSON export
+    // Keep the JSON on this child's stdout so concurrent runs never share a file.
     const hyperfine_result = try std.process.Child.run(.{
         .allocator = allocator,
+        .max_output_bytes = 1024 * 1024,
         .argv = &[_][]const u8{
             "hyperfine",
             "--shell=none",
-            "--warmup", "3",
-            "--runs", "10",
-            "--export-json", tmp_json,
-            "--style", "basic",
-            "-n", "revm",
+            "--warmup",
+            "3",
+            "--runs",
+            "10",
+            "--export-json",
+            "-",
+            "--style",
+            "none",
+            "-n",
+            "revm",
             revm_cmd,
-            "-n", "ethrex",
+            "-n",
+            "ethrex",
             ethrex_cmd,
-            "-n", "guillotine",
+            "-n",
+            "guillotine",
             guillotine_cmd,
-            "-n", "guillotine-rust",
+            "-n",
+            "guillotine-rust",
             guillotine_rust_cmd,
-            "-n", "guillotine-bun",
+            "-n",
+            "guillotine-bun",
             guillotine_bun_cmd,
-            "-n", "guillotine-python",
+            "-n",
+            "guillotine-python",
             guillotine_python_cmd,
-            "-n", "guillotine-go",
+            "-n",
+            "guillotine-go",
             guillotine_go_cmd,
-            "-n", "geth",
+            "-n",
+            "geth",
             geth_cmd,
-            "-n", "py-evm",
+            "-n",
+            "py-evm",
             py_evm_cmd,
-            "-n", "ethereumjs",
+            "-n",
+            "ethereumjs",
             ethereumjs_cmd,
         },
     });
     defer allocator.free(hyperfine_result.stdout);
     defer allocator.free(hyperfine_result.stderr);
 
-    // Read and parse JSON
-    const json_content = try std.fs.cwd().readFileAlloc(allocator, tmp_json, 1024 * 1024);
-    defer allocator.free(json_content);
-
-    // Parse mean times from JSON
-    var overhead = OverheadMeasurement{
-        .revm_overhead = 0,
-        .ethrex_overhead = 0,
-        .guillotine_overhead = 0,
-        .guillotine_rust_overhead = 0,
-        .guillotine_bun_overhead = 0,
-        .guillotine_python_overhead = 0,
-        .guillotine_go_overhead = 0,
-        .geth_overhead = 0,
-        .py_evm_overhead = 0,
-        .ethereumjs_overhead = 0,
-    };
-
-    // Find the results array
-    if (std.mem.indexOf(u8, json_content, "\"results\":")) |results_start| {
-        var search_pos = results_start;
-        var evm_index: usize = 0;
-
-        // Find each mean value in order
-        while (std.mem.indexOf(u8, json_content[search_pos..], "\"mean\":")) |mean_offset| {
-            const mean_start = search_pos + mean_offset + 7;
-            search_pos = mean_start;
-
-            // Skip whitespace
-            var pos = mean_start;
-            while (pos < json_content.len and (json_content[pos] == ' ' or json_content[pos] == '\t')) : (pos += 1) {}
-
-            // Find the end of the number
-            var end = pos;
-            while (end < json_content.len and (json_content[end] == '.' or (json_content[end] >= '0' and json_content[end] <= '9') or json_content[end] == 'e' or json_content[end] == 'E' or json_content[end] == '-')) : (end += 1) {}
-
-            const mean_str = json_content[pos..end];
-            const mean_value = std.fmt.parseFloat(f64, mean_str) catch 0;
-
-            // Convert to milliseconds
-            const mean_ms = mean_value * 1000.0;
-
-            if (evm_index == 0) overhead.revm_overhead = mean_ms
-            else if (evm_index == 1) overhead.ethrex_overhead = mean_ms
-            else if (evm_index == 2) overhead.guillotine_overhead = mean_ms
-            else if (evm_index == 3) overhead.guillotine_rust_overhead = mean_ms
-            else if (evm_index == 4) overhead.guillotine_bun_overhead = mean_ms
-            else if (evm_index == 5) overhead.guillotine_python_overhead = mean_ms
-            else if (evm_index == 6) overhead.guillotine_go_overhead = mean_ms
-            else if (evm_index == 7) overhead.geth_overhead = mean_ms
-            else if (evm_index == 8) overhead.py_evm_overhead = mean_ms
-            else if (evm_index == 9) overhead.ethereumjs_overhead = mean_ms;
-
-            evm_index += 1;
-            if (evm_index >= 10) break;
-        }
+    if (hyperfine_result.stderr.len > 0) {
+        try writer.interface.print("Hyperfine stderr: {s}\n", .{hyperfine_result.stderr});
+        try writer.interface.flush();
     }
-
-    // Clean up temp file
-    std.fs.cwd().deleteFile(tmp_json) catch {};
+    try measurements.checkExit(hyperfine_result.term);
+    const overhead = try measurements.parseOverhead(allocator, hyperfine_result.stdout);
 
     try writer.interface.print("Overhead measurements complete.\n", .{});
     try writer.interface.flush();
@@ -318,10 +259,6 @@ fn runBenchmarkWithResult(allocator: std.mem.Allocator, fixture_data: fixture.Fi
     try writer.interface.print("  Running {s} benchmark ({} internal runs)...\n", .{ fixture_data.name, internal_runs });
     try writer.interface.flush();
 
-    // Create temp file for JSON output
-    const tmp_json = try std.fmt.allocPrint(allocator, "/tmp/bench_{s}.json", .{fixture_data.name});
-    defer allocator.free(tmp_json);
-
     // Build commands with internal runs
     const revm_cmd = if (fixture_data.calldata.len > 0 and !std.mem.eql(u8, fixture_data.calldata, ""))
         try std.fmt.allocPrint(allocator, "./target/release/revm_runner --bytecode {s} --calldata {s} --gas-limit {} --internal-runs {}", .{ bytecode, fixture_data.calldata, fixture_data.gas_limit, internal_runs })
@@ -371,20 +308,26 @@ fn runBenchmarkWithResult(allocator: std.mem.Allocator, fixture_data: fixture.Fi
         try std.fmt.allocPrint(allocator, "./zig-out/bin/geth-runner --bytecode {s} --gas-limit {} --internal-runs {}", .{ bytecode, fixture_data.gas_limit, internal_runs });
     defer allocator.free(geth_cmd);
 
-    // Run hyperfine quietly with JSON export
+    const warmup = try std.fmt.allocPrint(allocator, "{}", .{fixture_data.warmup});
+    defer allocator.free(warmup);
+    const runs = try std.fmt.allocPrint(allocator, "{}", .{fixture_data.num_runs});
+    defer allocator.free(runs);
+
+    // Keep the JSON on this child's stdout so concurrent runs never share a file.
     const hyperfine_result = try std.process.Child.run(.{
         .allocator = allocator,
+        .max_output_bytes = 1024 * 1024,
         .argv = &[_][]const u8{
             "hyperfine",
             "--shell=none",
             "--warmup",
-            try std.fmt.allocPrint(allocator, "{}", .{fixture_data.warmup}),
+            warmup,
             "--runs",
-            try std.fmt.allocPrint(allocator, "{}", .{fixture_data.num_runs}),
+            runs,
             "--export-json",
-            tmp_json,
+            "-",
             "--style",
-            "basic",
+            "none",
             "-n",
             "revm",
             revm_cmd,
@@ -414,79 +357,13 @@ fn runBenchmarkWithResult(allocator: std.mem.Allocator, fixture_data: fixture.Fi
     defer allocator.free(hyperfine_result.stdout);
     defer allocator.free(hyperfine_result.stderr);
 
-    // Debug: print hyperfine stderr if not empty
     if (hyperfine_result.stderr.len > 0) {
         try writer.interface.print("Hyperfine stderr: {s}\n", .{hyperfine_result.stderr});
         try writer.interface.flush();
     }
 
-    // Read and parse JSON - simple parsing for the mean values
-    const json_content = try std.fs.cwd().readFileAlloc(allocator, tmp_json, 1024 * 1024);
-    defer allocator.free(json_content);
-
-    // Quick and dirty JSON parsing for the mean times
-    // Look for "mean": X.XXX pattern
-    var revm_mean: f64 = 0;
-    var ethrex_mean: f64 = 0;
-    var guillotine_mean: f64 = 0;
-    var guillotine_rust_mean: f64 = 0;
-    var guillotine_bun_mean: f64 = 0;
-    var guillotine_python_mean: f64 = 0;
-    var guillotine_go_mean: f64 = 0;
-    var geth_mean: f64 = 0;
-    // Find the results array
-    if (std.mem.indexOf(u8, json_content, "\"results\":")) |results_start| {
-        var search_pos = results_start;
-        var evm_index: usize = 0;
-
-        // Find each mean value in order
-        while (std.mem.indexOf(u8, json_content[search_pos..], "\"mean\":")) |mean_offset| {
-            const mean_start = search_pos + mean_offset + 7; // Skip "mean":
-            search_pos = mean_start;
-
-            // Skip whitespace
-            var pos = mean_start;
-            while (pos < json_content.len and (json_content[pos] == ' ' or json_content[pos] == '\t')) : (pos += 1) {}
-
-            // Find the end of the number
-            var end = pos;
-            while (end < json_content.len and (json_content[end] == '.' or (json_content[end] >= '0' and json_content[end] <= '9') or json_content[end] == 'e' or json_content[end] == 'E' or json_content[end] == '-')) : (end += 1) {}
-
-            const mean_str = json_content[pos..end];
-            const mean_value = std.fmt.parseFloat(f64, mean_str) catch 0;
-
-            // Convert to milliseconds for display
-            const mean_ms = mean_value * 1000.0;
-
-            // Assign based on evm_index
-            if (evm_index == 0) revm_mean = mean_ms
-            else if (evm_index == 1) ethrex_mean = mean_ms
-            else if (evm_index == 2) guillotine_mean = mean_ms
-            else if (evm_index == 3) guillotine_rust_mean = mean_ms
-            else if (evm_index == 4) guillotine_bun_mean = mean_ms
-            else if (evm_index == 5) guillotine_python_mean = mean_ms
-            else if (evm_index == 6) guillotine_go_mean = mean_ms
-            else if (evm_index == 7) geth_mean = mean_ms;
-
-            evm_index += 1;
-            if (evm_index >= 8) break;
-        }
-    }
-
-    // Clean up temp file
-    std.fs.cwd().deleteFile(tmp_json) catch {};
-
-    return BenchmarkResult{
-        .name = try allocator.dupe(u8, fixture_data.name),
-        .revm_mean = revm_mean,
-        .ethrex_mean = ethrex_mean,
-        .guillotine_mean = guillotine_mean,
-        .guillotine_rust_mean = guillotine_rust_mean,
-        .guillotine_bun_mean = guillotine_bun_mean,
-        .guillotine_python_mean = guillotine_python_mean,
-        .guillotine_go_mean = guillotine_go_mean,
-        .geth_mean = geth_mean,
-    };
+    try measurements.checkExit(hyperfine_result.term);
+    return measurements.parseBenchmark(allocator, fixture_data.name, hyperfine_result.stdout);
 }
 
 fn generateResultsMarkdown(allocator: std.mem.Allocator, results: []const BenchmarkResult, _: []const BenchmarkResult, internal_runs: u32, _: OverheadMeasurement) !void {
@@ -652,7 +529,7 @@ fn generateResultsMarkdown(allocator: std.mem.Allocator, results: []const Benchm
     try file.writeAll(summary);
 
     try file.writeAll("\n## Known Issues\n\n");
-    try file.writeAll("**Note:** Guillotine FFI implementations (Rust, Bun, Python, Go) have known bugs causing some benchmarks to fail (shown as 0.00ms).\n");
+    try file.writeAll("**Note:** Guillotine FFI implementations (Rust, Bun, Python, Go) have known bugs causing some benchmarks to fail.\n");
     try file.writeAll("These failures typically occur on benchmarks involving state modifications, memory operations, or complex call operations.\n");
     try file.writeAll("The native Guillotine (Zig) implementation does not have these issues.\n");
 
@@ -915,11 +792,17 @@ pub fn main() !void {
         // Collect results if generating report
         var results: std.ArrayList(BenchmarkResult) = .empty;
         try results.ensureTotalCapacity(allocator, 20);
-        defer results.deinit(allocator);
+        defer {
+            for (results.items) |result| allocator.free(result.name);
+            results.deinit(allocator);
+        }
 
         var raw_results: std.ArrayList(BenchmarkResult) = .empty;
         try raw_results.ensureTotalCapacity(allocator, 20);
-        defer raw_results.deinit(allocator);
+        defer {
+            for (raw_results.items) |result| allocator.free(result.name);
+            raw_results.deinit(allocator);
+        }
 
         // Measure startup overhead once for all benchmarks
         var overhead_measurement: ?OverheadMeasurement = null;
@@ -1003,12 +886,13 @@ pub fn main() !void {
                     try print_writer.interface.print("Running benchmark with results for {s}...\n", .{fixture_data.name});
                     try print_writer.interface.flush();
 
-                    // Run benchmark once and get both raw and adjusted results
+                    try raw_results.ensureUnusedCapacity(allocator, 1);
+                    try results.ensureUnusedCapacity(allocator, 1);
                     const raw_result = try runBenchmarkWithResult(allocator, fixture_data, actual_bytecode, internal_runs, null);
-                    try raw_results.append(allocator, raw_result);
+                    raw_results.appendAssumeCapacity(raw_result);
 
                     const adjusted_result = try runBenchmarkWithResult(allocator, fixture_data, actual_bytecode, internal_runs, overhead_measurement);
-                    try results.append(allocator, adjusted_result);
+                    results.appendAssumeCapacity(adjusted_result);
                 } else {
                     try runBenchmarkForFixture(allocator, fixture_data, actual_bytecode, internal_runs);
                 }
@@ -1033,14 +917,6 @@ pub fn main() !void {
             });
             try print_writer.interface.print("Results saved to results.md\n", .{});
             try print_writer.interface.flush();
-
-            // Free the duplicated names
-            for (results.items) |result| {
-                allocator.free(result.name);
-            }
-            for (raw_results.items) |result| {
-                allocator.free(result.name);
-            }
         }
     }
 }

@@ -44,6 +44,10 @@ Choose a single fixture or the full suite. Benchmarks require Hyperfine.
 
 Use the filename from `fixtures/` without `.json`, for example `factorial-recursive`. Unknown names and extra arguments exit with status 2 before the build starts. To check the wrapper offline with stubbed commands, run `bun test ./run.test.ts`.
 
+The report validates all eight Hyperfine command names, including Geth. The compact table and fastest-runner comparison omit Geth. A failed command or a missing, duplicate, nonnumeric, nonpositive, or nonfinite timing stops report generation and leaves the last report in place.
+
+Run `zig test src/measurements.zig` to check the report parser without compiling the EVM runners.
+
 📊 **[View Latest Benchmark Results](./results.md)**
 
 ## Manual Setup
