@@ -288,7 +288,7 @@ contract MyBenchmark {
 }
 ```
 
-2. Create a JSON fixture configuration:
+2. Create `fixtures/mybenchmark.json` with this configuration:
 ```json
 {
   "name": "mybenchmark",
@@ -303,7 +303,20 @@ contract MyBenchmark {
 
 Note: The calldata should include the function selector for `Benchmark(uint256)` which is `0x239b51bf` followed by the ABI-encoded parameter.
 
-3. Run your benchmark:
+Use strings for `name`, `solc_version`, `contract`, and `calldata`. Set
+`num_runs` to a positive 32-bit unsigned integer. Optional `warmup` is
+an unsigned 32-bit integer and defaults to 3. Set it to 0 to skip warmup.
+Optional `gas_limit` is an unsigned 64-bit integer and defaults to 30000000.
+Use JSON numbers without quotes or fractional parts. Additional fields are ignored.
+
+3. From the repository root, check all fixture files and their contract paths
+   with Zig 0.15.1. This step requires no runner builds or Hyperfine.
+
+```bash
+zig test src/fixture.zig
+```
+
+4. Run your benchmark:
 ```bash
 ./run.sh mybenchmark
 ```
