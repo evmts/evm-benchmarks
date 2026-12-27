@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "forms": {
+    "engine": {
+      "fields": {
+        "name": "str",
+        "runner": "id"
+      },
+      "key": "name",
+      "emit": {
+        "startup": "            \"-n\", $name,\n            ${runner}_cmd,\n",
+        "report": "            \"-n\",\n            $name,\n            ${runner}_cmd,\n",
+        "interactive": "    try hyperfine_args.append(allocator, \"-n\");\n    try hyperfine_args.append(allocator, $name);\n    try hyperfine_args.append(allocator, ${runner}_cmd);\n"
+      }
+    }
+  },
+  "regions": [
+    {
+      "form": "engine",
+      "file": "src/main.zig",
+      "source": "vibelang-zig/engine.vzig",
+      "start": 128,
+      "lines": 16,
+      "view": "startup"
+    },
+    {
+      "form": "engine",
+      "file": "src/main.zig",
+      "source": "vibelang-zig/engine.vzig",
+      "start": 388,
+      "lines": 24,
+      "view": "report"
+    },
+    {
+      "form": "engine",
+      "file": "src/main.zig",
+      "source": "vibelang-zig/engine.vzig",
+      "start": 744,
+      "lines": 24,
+      "view": "interactive"
+    }
+  ]
+}
