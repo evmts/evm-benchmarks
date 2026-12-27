@@ -47,7 +47,7 @@ The `run.sh` script will:
 
 ### Prerequisites
 
-1. **Zig** (v0.13.0+)
+1. **Zig** (v0.15.1+)
    ```bash
    # macOS
    brew install zig
@@ -71,11 +71,12 @@ The `run.sh` script will:
 
 ### Building
 
+For an existing checkout, run `git submodule update --init --recursive` from the repository root before building.
+
 ```bash
 # Clone repository with submodules
-git clone --recursive <repo-url>
-# Or if already cloned:
-git submodule update --init --recursive
+git clone --recursive https://github.com/evmts/evm-benchmarks.git
+cd evm-benchmarks
 
 # Build everything
 zig build
@@ -317,7 +318,7 @@ git submodule update --init --recursive
 
 ### Compilation errors
 Make sure you have:
-- Zig 0.13.0 or later
+- Zig 0.15.1 or later
 - Rust toolchain installed
 - All submodules properly initialized
 

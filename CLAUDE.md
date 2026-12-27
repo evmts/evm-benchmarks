@@ -69,7 +69,7 @@ The suite currently benchmarks 10+ different EVM implementations/configurations 
 
 ### Dependencies
 
-- **Zig** (0.13.0+) - Main build system and benchmark orchestrator
+- **Zig** (0.15.1+) - Main build system and benchmark orchestrator
 - **Rust/Cargo** - For building Rust-based runners (REVM, ethrex, Guillotine-Rust)
 - **Hyperfine** - For precise benchmark measurements with statistical analysis
 - **Guillotine Compiler** - Solidity compilation via FFI
@@ -226,7 +226,7 @@ The project includes several EVM implementation submodules for comparison:
 1. **Hyperfine not found**: Install via `brew install hyperfine` (macOS) or `cargo install hyperfine`
 2. **Compilation errors**: Ensure all submodules are initialized: `git submodule update --init --recursive`
 3. **Rust build fails**: Make sure you have Rust installed and run `cargo build --release`
-4. **Zig build fails**: Ensure you have Zig 0.13.0 or later installed
+4. **Zig build fails**: Ensure you have Zig 0.15.1 or later installed
 5. **Missing language runtimes**: Install required interpreters:
    - Bun: `curl -fsSL https://bun.sh/install | bash`
    - Python 3: Usually pre-installed, or use package manager
