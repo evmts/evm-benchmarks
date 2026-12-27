@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 
-const { VM } = require('@ethereumjs/vm');
-const { Chain, Common, Hardfork } = require('@ethereumjs/common');
-const { Account, Address } = require('@ethereumjs/util');
-const { DefaultStateManager } = require('@ethereumjs/statemanager');
-const { hexToBytes, bytesToBigInt, bigIntToBytes } = require('@ethereumjs/util');
+import { createVM } from '@ethereumjs/vm';
+import { Common, Mainnet, Hardfork } from '@ethereumjs/common';
+import { createAccount, createAddressFromString, hexToBytes } from '@ethereumjs/util';
 
 async function main() {
   // Parse command line arguments
@@ -53,8 +51,8 @@ async function main() {
   const calldata = calldataHex ? hexToBytes('0x' + calldataHex) : new Uint8Array();
 
   // Set up addresses
-  const senderAddress = Address.fromString('0x0000000000000000000000000000000000000001');
-  const contractAddress = Address.fromString('0x0000000000000000000000000000000000000042');
+  const senderAddress = createAddressFromString('0x0000000000000000000000000000000000000001');
+  const contractAddress = createAddressFromString('0x0000000000000000000000000000000000000042');
 
   // Exit here if measuring startup overhead
   if (measureStartup) {
@@ -63,70 +61,44 @@ async function main() {
 
   // Run multiple times
   for (let run = 0; run < internalRuns; run++) {
-    // Create a new VM instance for each run with latest hardfork
-    const common = new Common({ chain: Chain.Mainnet, hardfork: Hardfork.Cancun });
-    const stateManager = new DefaultStateManager();
-    const vm = await VM.create({ common, stateManager });
+    const common = new Common({ chain: Mainnet, hardfork: Hardfork.Cancun });
+    const vm = await createVM({ common });
+    const sender = createAccount({ balance: 100n * 10n ** 18n });
+    await vm.stateManager.putAccount(senderAddress, sender);
+    // putCode creates the account and sets its code hash. Replacing the
+    // account afterwards would silently turn the benchmark into an empty call.
+    await vm.stateManager.putCode(contractAddress, bytecode);
 
-    // Set up sender account with balance (100 ETH in wei)
-    const senderAccount = Account.fromAccountData({
-      balance: BigInt('100000000000000000000'), // 100 ETH
-      nonce: BigInt(0)
-    });
-    await vm.stateManager.putAccount(senderAddress, senderAccount);
-
-    // Set up contract account with code
-    await vm.stateManager.putContractCode(contractAddress, bytecode);
-    const contractAccount = Account.fromAccountData({
-      balance: BigInt(0),
-      nonce: BigInt(0)
-    });
-    await vm.stateManager.putAccount(contractAddress, contractAccount);
-
-    try {
-      // Execute the contract call
-      const result = await vm.evm.runCall({
-        caller: senderAddress,
-        to: contractAddress,
-        value: BigInt(0),
-        data: calldata,
-        gasLimit: BigInt(gasLimit),
-        origin: senderAddress,
-        block: {
-          header: {
-            baseFeePerGas: BigInt(1000000000),
-            gasLimit: BigInt(gasLimit),
-            number: BigInt(1),
-            timestamp: BigInt(1)
-          }
-        }
-      });
-
-      // Calculate gas used
-      const gasUsed = gasLimit - Number(result.execResult.gasRefund || 0) -
-                     Number(result.execResult.gas);
-
-      // Determine success - no exception means success
-      const success = result.execResult.exceptionError === undefined;
-
-      // Output for each run (matching other runner formats)
-      console.log(success.toString().toLowerCase());
-      console.log(gasUsed);
-
-      // Debug: if failed, show why (only on first failure)
-      if (!success && run === 0) {
-        console.error('Execution failed:', result.execResult.exceptionError?.toString());
-        if (result.execResult.returnValue && result.execResult.returnValue.length > 0) {
-          console.error('Output: 0x' + Buffer.from(result.execResult.returnValue).toString('hex'));
+    const { execResult } = await vm.evm.runCall({
+      caller: senderAddress,
+      to: contractAddress,
+      value: 0n,
+      data: calldata,
+      gasLimit: BigInt(gasLimit),
+      origin: senderAddress,
+      block: {
+        header: {
+          baseFeePerGas: 1_000_000_000n,
+          gasLimit: BigInt(gasLimit),
+          number: 1n,
+          timestamp: 1n,
+          coinbase: createAddressFromString('0x0000000000000000000000000000000000000000'),
+          difficulty: 0n,
+          prevRandao: new Uint8Array(32),
+          getBlobGasPrice: () => 1n,
         }
       }
-    } catch (error) {
-      // On exception, treat as failure
-      console.log('false');
-      console.log(gasLimit); // All gas consumed on failure
+    });
 
-      if (run === 0) {
-        console.error('Execution error:', error.message);
+    // A VM exception is an execution result. Let host errors fail the
+    // process so Hyperfine cannot treat a broken runner as a measurement.
+    const success = execResult.exceptionError === undefined;
+    console.log(success);
+    console.log(execResult.executionGasUsed.toString());
+    if (!success && run === 0) {
+      console.error('Execution failed:', execResult.exceptionError.toString());
+      if (execResult.returnValue.length > 0) {
+        console.error('Output: 0x' + Buffer.from(execResult.returnValue).toString('hex'));
       }
     }
   }

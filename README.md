@@ -76,6 +76,8 @@ Run `zig test src/measurements.zig` to check the report parser without compiling
    cargo install hyperfine
    ```
 
+4. **Node.js 22 or later and npm** for the EthereumJS runner. Run `npm ci` and `node --test src/ethereumjs_runner.test.js` from the repository root to check the locked dependencies against the bundled SnailTracer bytecode.
+
 ### Building
 
 For an existing checkout, run `git submodule update --init --recursive` from the repository root before building.
