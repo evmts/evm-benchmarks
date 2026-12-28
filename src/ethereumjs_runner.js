@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { createVM } from '@ethereumjs/vm';
 import { Common, Mainnet, Hardfork } from '@ethereumjs/common';
 import { createAccount, createAddressFromString, hexToBytes } from '@ethereumjs/util';
@@ -59,16 +61,35 @@ async function main() {
     process.exit(0);
   }
 
-  // Run multiple times
-  for (let run = 0; run < internalRuns; run++) {
-    const common = new Common({ chain: Mainnet, hardfork: Hardfork.Cancun });
-    const vm = await createVM({ common });
-    const sender = createAccount({ balance: 100n * 10n ** 18n });
-    await vm.stateManager.putAccount(senderAddress, sender);
-    // putCode creates the account and sets its code hash. Replacing the
-    // account afterwards would silently turn the benchmark into an empty call.
-    await vm.stateManager.putCode(contractAddress, bytecode);
+  const batch = { senderAddress, contractAddress, bytecode, calldata, gasLimit };
+  await runBatch(batch, internalRuns, (execResult, run) => {
+    // A VM exception is an execution result. Let host errors fail the
+    // process so Hyperfine cannot treat a broken runner as a measurement.
+    const success = execResult.exceptionError === undefined;
+    console.log(success);
+    console.log(execResult.executionGasUsed.toString());
+    if (!success && run === 0) {
+      console.error('Execution failed:', execResult.exceptionError.toString());
+      if (execResult.returnValue.length > 0) {
+        console.error('Output: 0x' + Buffer.from(execResult.returnValue).toString('hex'));
+      }
+    }
+  });
+}
 
+// Each run needs a fresh VM and storage root. Copy the initialized state
+// before executing any code so writes, warm slots and nonces cannot carry over.
+export async function runBatch({ senderAddress, contractAddress, bytecode, calldata, gasLimit }, runs, report) {
+  const common = new Common({ chain: Mainnet, hardfork: Hardfork.Cancun });
+  const initial = await createVM({ common });
+  const sender = createAccount({ balance: 100n * 10n ** 18n });
+  await initial.stateManager.putAccount(senderAddress, sender);
+  // putCode creates the account and sets its code hash.
+  await initial.stateManager.putCode(contractAddress, bytecode);
+
+  for (let run = 0; run < runs; run++) {
+    // Keep the configured caches and use the original only on the final call.
+    const vm = run === runs - 1 ? initial : await initial.shallowCopy(false);
     const { execResult } = await vm.evm.runCall({
       caller: senderAddress,
       to: contractAddress,
@@ -90,21 +111,13 @@ async function main() {
       }
     });
 
-    // A VM exception is an execution result. Let host errors fail the
-    // process so Hyperfine cannot treat a broken runner as a measurement.
-    const success = execResult.exceptionError === undefined;
-    console.log(success);
-    console.log(execResult.executionGasUsed.toString());
-    if (!success && run === 0) {
-      console.error('Execution failed:', execResult.exceptionError.toString());
-      if (execResult.returnValue.length > 0) {
-        console.error('Output: 0x' + Buffer.from(execResult.returnValue).toString('hex'));
-      }
-    }
+    report(execResult, run);
   }
 }
 
-main().catch(err => {
-  console.error('Fatal error:', err);
-  process.exit(1);
-});
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch(err => {
+    console.error('Fatal error:', err);
+    process.exit(1);
+  });
+}

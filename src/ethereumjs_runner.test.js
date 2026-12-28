@@ -22,6 +22,12 @@ test('each VM executes the supplied bytecode and calldata and reports gas in dec
   assert.equal(run('--bytecode', code, '--gas-limit', '12345'), 'false\n12345\n');
 });
 
+test('each internal run reads an empty slot and pays the cold write cost', () => {
+  // SLOAD(0), increment, SSTORE(0). Reusing state would reduce the next charge.
+  const code = '0x60005460010160005500';
+  assert.equal(run('--bytecode', code, '--internal-runs', '4'), 'true\n22112\n'.repeat(4));
+});
+
 test('the Cancun block context supports environmental opcodes', () => {
   // COINBASE, TIMESTAMP, NUMBER, PREVRANDAO, GASLIMIT, BASEFEE, BLOBBASEFEE, STOP.
   assert.equal(run('--bytecode', '0x4142434445484a00'), 'true\n14\n');

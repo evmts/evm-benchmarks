@@ -50,6 +50,24 @@ Run `zig test src/measurements.zig` to check the report parser without compiling
 
 📊 **[View Latest Benchmark Results](./results.md)**
 
+## Offline EthereumJS batches
+
+With Node.js 22 or later, run `npm ci`, `node --test src/ethereumjs_runner.test.js`
+and `npm run bench:ethereumjs` at the repository root. This focused benchmark
+needs no native runners. It compares 32 separate VM setups with one batch
+of 32 independent calls using the CLI's `--internal-runs` path. The batch prepares
+the sender and contract once, then copies the initial VM before each call
+except the last. Each call starts from the same storage root.
+
+A calldata branch and a storage increment must succeed with the expected
+gas, including a cold write on every increment. A third case runs the bundled
+SnailTracer bytecode with a 30,000 gas cap to measure setup and exception
+handling. It must exhaust that budget. The runner test separately checks a
+successful full SnailTracer call. JSON reports wall and CPU milliseconds per 32 calls,
+medians and ranges for nine alternating pairs after three warmup pairs.
+Times include VM setup and execution and exclude process startup, argument
+parsing, output and assertions. Compare on the same machine and Node version.
+
 ## Manual Setup
 
 ### Prerequisites
