@@ -1,0 +1,6 @@
+{
+  "README.md": [
+    "run.test.ts",
+    "src/ethereumjs_runner.test.js"
+  ]
+}

@@ -398,3 +398,16 @@ To contribute:
 ## License
 
 [License information here]
+
+## Tested behavior
+
+Use a fixture stem such as `./run.sh factorial`. Adding `.json` causes a usage error and exit code 2. The [launcher tests](run.test.ts) intercept the build commands and check that a failed build stops before serving results. The [EthereumJS tests](src/ethereumjs_runner.test.js) execute bytecode and check the reported gas.
+
+Run the linked tests from the repository root after installing dependencies.
+
+```sh
+bun test run.test.ts
+node --test src/ethereumjs_runner.test.js
+```
+
+If you change a linked test, update this page in the same change. [How Smithers checks the links](https://github.com/smithersai/action/blob/2c1ef951d3fdb397325333f7c3a26429e5a315af/docs/impact.md)
