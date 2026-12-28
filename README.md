@@ -16,7 +16,7 @@ This project benchmarks multiple EVM implementations across different languages:
   - Python bindings
   - Go bindings
 
-### Additional EVMs (with startup overhead measurement):
+### Additional EVMs (checked at startup, not reported in results):
 - **Geth** - Go Ethereum reference implementation
 - **py-evm** - Python EVM implementation
 - **ethereumjs** - JavaScript/Node.js implementation
@@ -192,7 +192,11 @@ Options:
   -f, --fixture <name>    Run specific benchmark
   -d, --dir <path>        Fixtures directory (default: ./fixtures)
   -c, --compile-only      Compile contracts without running benchmarks
+  -r, --results           Run every fixture and write results.md
 ```
+
+`bench` exits nonzero if any fixture fails to compile or run. `--results`
+cannot be combined with `--fixture`, because the report covers every fixture.
 
 ## Understanding Output
 
@@ -256,7 +260,7 @@ Summary
 
 - Native implementations (Rust, Zig, Go) typically show the best performance
 - Language bindings add overhead, especially for interpreted languages
-- Startup overhead is measured separately and subtracted from benchmark times
+- Reported times are wall-clock times per runner process and include startup
 - Multiple runs with warmup ensure statistically significant results
 
 ## Project Structure
@@ -377,7 +381,7 @@ If benchmarks show "Success: false", check:
 
 1. **Compilation**: Solidity contracts are compiled using the Guillotine compiler via FFI
 2. **Bytecode extraction**: The deployed bytecode (runtime code) is extracted from compilation artifacts
-3. **Startup overhead measurement**: Each runner's startup time is measured and subtracted from results
+3. **Startup check**: With `--results`, every runner is timed on minimal bytecode first, which stops the run early if one cannot start. These times are not subtracted from results
 4. **Execution**: Each EVM implementation executes the bytecode with provided calldata
 5. **Internal batching**: Runners can execute multiple iterations internally to amortize startup costs
 6. **Measurement**: Hyperfine performs multiple runs with warmup to ensure accurate timing
@@ -388,7 +392,6 @@ If benchmarks show "Success: false", check:
 
 - **Fair comparison**: All EVMs execute the same deployed bytecode
 - **Statistical rigor**: Multiple runs with warmup ensure accurate measurements
-- **Startup overhead correction**: Measures and subtracts initialization time
 - **Internal run batching**: Reduces measurement noise for fast operations
 - **Multiple language support**: Tests EVMs across Rust, Zig, Go, JavaScript, and Python
 - **Comprehensive benchmarks**: 34 different test scenarios covering all EVM operations

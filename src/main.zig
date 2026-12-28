@@ -251,7 +251,7 @@ fn compileSolidity(allocator: std.mem.Allocator, contract_path: []const u8) ![]u
     return bytecode;
 }
 
-fn runBenchmarkWithResult(allocator: std.mem.Allocator, fixture_data: fixture.Fixture, bytecode: []const u8, internal_runs: u32, _: ?OverheadMeasurement) !BenchmarkResult {
+fn runBenchmarkWithResult(allocator: std.mem.Allocator, fixture_data: fixture.Fixture, bytecode: []const u8, internal_runs: u32) !BenchmarkResult {
     // Print progress
     const stdout = std.fs.File.stdout();
     var buf: [1024]u8 = undefined;
@@ -366,13 +366,13 @@ fn runBenchmarkWithResult(allocator: std.mem.Allocator, fixture_data: fixture.Fi
     return measurements.parseBenchmark(allocator, fixture_data.name, hyperfine_result.stdout);
 }
 
-fn generateResultsMarkdown(allocator: std.mem.Allocator, results: []const BenchmarkResult, _: []const BenchmarkResult, internal_runs: u32, _: OverheadMeasurement) !void {
+fn generateResultsMarkdown(allocator: std.mem.Allocator, results: []const BenchmarkResult, internal_runs: u32) !void {
     const file = try std.fs.cwd().createFile("results.md", .{});
     defer file.close();
 
     try file.writeAll("# EVM Benchmark Results\n\n");
 
-    const runs_note = try std.fmt.allocPrint(allocator, "_Times shown are per-execution averages from {} internal runs per benchmark._\n\n", .{internal_runs});
+    const runs_note = try std.fmt.allocPrint(allocator, "_Times are mean wall-clock times per runner process, including startup, with {} internal run(s) each._\n\n", .{internal_runs});
     defer allocator.free(runs_note);
     try file.writeAll(runs_note);
 
@@ -648,7 +648,7 @@ fn runBenchmarkForFixture(allocator: std.mem.Allocator, fixture_data: fixture.Fi
     child.stdout_behavior = .Inherit;
     child.stderr_behavior = .Inherit;
 
-    _ = try child.spawnAndWait();
+    try measurements.checkExit(try child.spawnAndWait());
 }
 
 pub fn main() !void {
@@ -706,6 +706,12 @@ pub fn main() !void {
     // Check if hyperfine is installed (unless compile-only mode)
     const compile_only = res.args.@"compile-only";
     const generate_results = res.args.results != 0;
+
+    // A report built from one fixture would replace the full results.md.
+    if (generate_results and res.args.fixture != null) {
+        std.debug.print("--results runs every fixture and cannot be combined with --fixture\n", .{});
+        return error.ResultsRequireAllFixtures;
+    }
 
     if (compile_only == 0) {
         const has_hyperfine = try checkHyperfine(allocator);
@@ -797,21 +803,16 @@ pub fn main() !void {
             results.deinit(allocator);
         }
 
-        var raw_results: std.ArrayList(BenchmarkResult) = .empty;
-        try raw_results.ensureTotalCapacity(allocator, 20);
-        defer {
-            for (raw_results.items) |result| allocator.free(result.name);
-            raw_results.deinit(allocator);
-        }
+        var failed: usize = 0;
 
-        // Measure startup overhead once for all benchmarks
-        var overhead_measurement: ?OverheadMeasurement = null;
+        // Run every runner once before the long benchmark pass. The startup
+        // times are not subtracted: some runners execute the bytecode anyway.
         if (generate_results) {
             try print_writer.interface.print("\nMeasuring startup overhead before benchmarks...\n", .{});
             try print_writer.interface.flush();
             // Use a minimal bytecode for overhead measurement
             const minimal_bytecode = "0x6000";
-            overhead_measurement = try measureStartupOverhead(allocator, minimal_bytecode);
+            _ = try measureStartupOverhead(allocator, minimal_bytecode);
         }
 
         // Process all JSON fixtures
@@ -835,6 +836,7 @@ pub fn main() !void {
 
             // Compile the contract on demand
             const bytecode = compileSolidity(allocator, contract_path) catch {
+                failed += 1;
                 try print_writer.interface.print("Skipping {s}: compilation failed\n", .{fixture_data.name});
                 try print_writer.interface.flush();
                 continue;
@@ -886,15 +888,14 @@ pub fn main() !void {
                     try print_writer.interface.print("Running benchmark with results for {s}...\n", .{fixture_data.name});
                     try print_writer.interface.flush();
 
-                    try raw_results.ensureUnusedCapacity(allocator, 1);
                     try results.ensureUnusedCapacity(allocator, 1);
-                    const raw_result = try runBenchmarkWithResult(allocator, fixture_data, actual_bytecode, internal_runs, null);
-                    raw_results.appendAssumeCapacity(raw_result);
-
-                    const adjusted_result = try runBenchmarkWithResult(allocator, fixture_data, actual_bytecode, internal_runs, overhead_measurement);
-                    results.appendAssumeCapacity(adjusted_result);
+                    results.appendAssumeCapacity(try runBenchmarkWithResult(allocator, fixture_data, actual_bytecode, internal_runs));
                 } else {
-                    try runBenchmarkForFixture(allocator, fixture_data, actual_bytecode, internal_runs);
+                    runBenchmarkForFixture(allocator, fixture_data, actual_bytecode, internal_runs) catch |err| {
+                        failed += 1;
+                        try print_writer.interface.print("{s} failed: {s}\n", .{ fixture_data.name, @errorName(err) });
+                        try print_writer.interface.flush();
+                    };
                 }
             }
         }
@@ -903,20 +904,15 @@ pub fn main() !void {
         if (generate_results and results.items.len > 0) {
             try print_writer.interface.print("\nGenerating results.md with {} benchmarks...\n", .{results.items.len});
             try print_writer.interface.flush();
-            try generateResultsMarkdown(allocator, results.items, raw_results.items, internal_runs, overhead_measurement orelse OverheadMeasurement{
-                .revm_overhead = 0,
-                .ethrex_overhead = 0,
-                .guillotine_overhead = 0,
-                .guillotine_rust_overhead = 0,
-                .guillotine_bun_overhead = 0,
-                .guillotine_python_overhead = 0,
-                .guillotine_go_overhead = 0,
-                .geth_overhead = 0,
-                .py_evm_overhead = 0,
-                .ethereumjs_overhead = 0,
-            });
+            try generateResultsMarkdown(allocator, results.items, internal_runs);
             try print_writer.interface.print("Results saved to results.md\n", .{});
             try print_writer.interface.flush();
+        }
+
+        if (failed > 0) {
+            try print_writer.interface.print("{} fixture(s) failed\n", .{failed});
+            try print_writer.interface.flush();
+            return error.FixturesFailed;
         }
     }
 }

@@ -33,7 +33,7 @@ The suite currently benchmarks 10+ different EVM implementations/configurations 
    - Handles fixture loading and benchmark execution
    - Integrates with the Guillotine Solidity compiler via FFI
    - Uses Hyperfine for precise benchmark measurements
-   - Measures and subtracts startup overhead for accurate results
+   - Reports wall-clock times that include runner startup
    - Supports internal run batching to reduce measurement noise
 
 2. **EVM Runners**
@@ -203,14 +203,14 @@ The project includes several EVM implementation submodules for comparison:
 ### Benchmark Execution Flow
 1. Fixture loading and validation
 2. Solidity compilation via Guillotine FFI
-3. Startup overhead measurement (if not cached)
+3. Startup check of every runner (`--results` only)
 4. Benchmark execution with Hyperfine
 5. Results parsing and presentation
 6. Optional results.md generation
 
 ### Performance Considerations
 - Internal run batching reduces measurement noise for fast operations
-- Startup overhead is measured once and cached
+- Startup time is included in reported times, not subtracted
 - Warmup runs eliminate cold-start effects
 - Statistical analysis ensures reliable comparisons
 
