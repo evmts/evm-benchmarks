@@ -29,6 +29,10 @@ if ! command -v zig &> /dev/null; then
 fi
 
 if (( $# == 0 )); then
+    if ! command -v bunx &> /dev/null; then
+        echo "Error: the full suite needs bunx to serve results.md. Install Bun or run a single fixture." >&2
+        exit 1
+    fi
     zig build benchmark
     echo ""
     echo "Starting markserv to display results..."

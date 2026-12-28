@@ -3,15 +3,15 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
 // Use only shell functions so a regression cannot start real builds or downloads.
-function run(args: string[], zigStatus = 0) {
+function run(args: string[], zigStatus = 0, hasViewer = true) {
   const result = Bun.spawnSync({
     cmd: ["/bin/bash", "-c", `
       zig() { echo "zig $*"; return "$ZIG_STATUS"; }
-      bunx() { echo "bunx $*"; }
+      if [[ $HAS_VIEWER == true ]]; then bunx() { echo "bunx $*"; }; fi
       source ./run.sh
     `, "run.sh", ...args],
     cwd: import.meta.dir,
-    env: { PATH: "/nonexistent", ZIG_STATUS: String(zigStatus) },
+    env: { PATH: "/nonexistent", ZIG_STATUS: String(zigStatus), HAS_VIEWER: String(hasViewer) },
   });
   return {
     status: result.exitCode,
@@ -65,4 +65,13 @@ test("build failures propagate without serving stale results", () => {
     expect(result.status).toBe(17);
     expect(result.calls).toHaveLength(1);
   }
+});
+
+test("a missing results viewer stops only full runs before building", () => {
+  const full = run([], 0, false);
+  expect(full.status).toBe(1);
+  expect(full.calls).toEqual([]);
+  expect(full.error).toContain("bunx");
+  expect(run(["setup"], 0, false).calls).toEqual(["zig build"]);
+  expect(run(["factorial"], 0, false).calls).toEqual(["zig build benchmark-single -Dbench=factorial"]);
 });

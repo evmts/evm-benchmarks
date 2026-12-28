@@ -96,6 +96,8 @@ parsing, output and assertions. Compare on the same machine and Node version.
 
 4. **Node.js 22 or later and npm** for the EthereumJS runner. Run `npm ci` and `node --test src/ethereumjs_runner.test.js` from the repository root to check the locked dependencies against the bundled SnailTracer bytecode.
 
+5. **Bun** provides `bunx` for the results viewer. The full `./run.sh` checks for it before building. Setup and single-fixture runs do not launch the viewer.
+
 ### Building
 
 For an existing checkout, run `git submodule update --init --recursive` from the repository root before building.
