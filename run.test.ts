@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 
 // Use only shell functions so a regression cannot start real builds or downloads.
 function run(args: string[], zigStatus = 0) {
@@ -30,8 +32,15 @@ test("setup only builds the runners", () => {
   expect(run(["setup"])).toEqual({ status: 0, calls: ["zig build"], error: "" });
 });
 
-test("fixture stems select the single benchmark target", () => {
-  for (const name of ["factorial", "factorial-recursive", "erc20mint"]) {
+test("every documented benchmark selects a fixture and every fixture is documented", async () => {
+  const readme = await Bun.file(join(import.meta.dir, "README.md")).text();
+  const catalog = readme.split("### Available benchmarks")[1].split("### Command-line options")[0];
+  const names = Array.from(catalog.matchAll(/^\| \x60([^\x60]+)\x60 \|/gm), match => match[1]);
+  const fixtures = readdirSync(join(import.meta.dir, "fixtures"))
+    .filter(name => name.endsWith(".json"))
+    .map(name => name.slice(0, -5));
+  expect(names.sort()).toEqual(fixtures.sort());
+  for (const name of names) {
     expect(run([name])).toEqual({
       status: 0,
       calls: [`zig build benchmark-single -Dbench=${name}`],

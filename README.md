@@ -154,11 +154,12 @@ The suite includes 34 comprehensive benchmarks covering various EVM operations:
 | `contractcalls` | Inter-contract calls |
 | `contractcreation` | Contract creation |
 | `externalcode` | External code access |
-| `jumpdest` | Jump destination analysis |
 | `logs` | Event logging |
-| `selfdestruct` | Self-destruct operations |
-| `sha3` | SHA3 hashing operations |
-| `stackops` | Stack operations |
+| `modulararithmetic` | Modular arithmetic |
+| `returndata` | Return data operations |
+| `shifts` | Bit shifts |
+| `signedarithmetic` | Signed integer arithmetic |
+| `stack` | Stack operations |
 
 ### Command-line options
 
