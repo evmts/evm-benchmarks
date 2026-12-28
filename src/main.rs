@@ -62,7 +62,11 @@ fn main() -> Result<()> {
                 return Err(anyhow::anyhow!("Unknown EVM implementation: {}. Use 'revm' or 'ethrex'.", args.evm));
             }
         };
-        
+        // Startup includes argument decoding and one fresh executor, never a transaction.
+        if args.measure_startup {
+            return Ok(());
+        }
+
         let result = executor.execute(bytecode.clone(), calldata.clone(), args.gas_limit)?;
         
         // Output only essential benchmark data for each run
