@@ -18,8 +18,6 @@ contract Memory {
                     mstore8(add(memPtr, i), byte(0, value))
                 }
             }
-            
-            result := add(result, msize())
         }
         
         return result;

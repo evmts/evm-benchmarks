@@ -7,7 +7,8 @@
     "bench:ethereumjs": "node src/bench-ethereumjs.js"
   },
   "devDependencies": {
-    "@types/bun": "latest"
+    "@types/bun": "latest",
+    "solc": "0.8.30"
   },
   "peerDependencies": {
     "typescript": "^5 || ^7.1.2"

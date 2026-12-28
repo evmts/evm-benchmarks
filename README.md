@@ -332,6 +332,8 @@ contract MyBenchmark {
 }
 ```
 
+Run `node --test fixtures.test.js` after adding a fixture. It compiles every contract, installs the runtime code without running the constructor as the harness does, and fails if the call reverts.
+
 Note: The calldata should include the function selector for `Benchmark(uint256)` which is `0x239b51bf` followed by the ABI-encoded parameter.
 
 Use strings for `name`, `solc_version`, `contract`, and `calldata`. Set
@@ -432,6 +434,7 @@ Run the linked tests from the repository root after installing dependencies.
 ```sh
 bun test run.test.ts
 node --test src/ethereumjs_runner.test.js
+node --test fixtures.test.js
 ```
 
 If you change a linked test, update this page in the same change. [How Smithers checks the links](https://github.com/smithersai/action/blob/2c1ef951d3fdb397325333f7c3a26429e5a315af/docs/impact.md)

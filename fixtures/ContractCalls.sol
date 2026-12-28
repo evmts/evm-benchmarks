@@ -1,54 +1,37 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-contract CallTarget {
-    uint256 public value = 42;
-    
+/// The harness installs runtime code without running a constructor, so the
+/// contract calls itself. Its storage starts at zero.
+contract ContractCalls {
+    uint256 private value;
+
     function getValue() public view returns (uint256) {
         return value;
     }
-    
-    function setValue(uint256 _value) public {
-        value = _value;
-    }
-}
 
-contract ContractCalls {
-    CallTarget public target;
-    
-    constructor() {
-        target = new CallTarget();
+    function setValue(uint256 newValue) public {
+        value = newValue;
     }
-    
+
     function benchmark() public returns (uint256) {
-        uint256 result = 0;
-        
-        (bool success1, bytes memory data1) = address(target).call(
-            abi.encodeWithSignature("getValue()")
-        );
-        if (success1) {
-            result = abi.decode(data1, (uint256));
-        }
-        
-        (bool success2,) = address(target).call(
-            abi.encodeWithSignature("setValue(uint256)", 100)
-        );
+        address target = address(this);
+
+        (bool success1, bytes memory data1) = target.call(abi.encodeCall(this.getValue, ()));
+        require(success1, "Call failed");
+        uint256 result = abi.decode(data1, (uint256));
+
+        (bool success2,) = target.call(abi.encodeCall(this.setValue, (100)));
         require(success2, "Call failed");
-        
-        (bool success3, bytes memory data3) = address(target).staticcall(
-            abi.encodeWithSignature("getValue()")
-        );
-        if (success3) {
-            result += abi.decode(data3, (uint256));
-        }
-        
-        (bool success4, bytes memory data4) = address(target).delegatecall(
-            abi.encodeWithSignature("getValue()")
-        );
-        if (success4) {
-            result += abi.decode(data4, (uint256));
-        }
-        
+
+        (bool success3, bytes memory data3) = target.staticcall(abi.encodeCall(this.getValue, ()));
+        require(success3, "Static call failed");
+        result += abi.decode(data3, (uint256));
+
+        (bool success4, bytes memory data4) = target.delegatecall(abi.encodeCall(this.getValue, ()));
+        require(success4, "Delegate call failed");
+        result += abi.decode(data4, (uint256));
+
         return result;
     }
 }

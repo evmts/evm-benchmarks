@@ -23,6 +23,7 @@ jobs:
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bun test run.test.ts
       - run: node --test src/ethereumjs_runner.test.js
+      - run: node --test fixtures.test.js
       - uses: smithersai/action/docs/native@2c1ef951d3fdb397325333f7c3a26429e5a315af
         with:
           base: ${{ github.event.pull_request.base.sha || github.event.before }}
